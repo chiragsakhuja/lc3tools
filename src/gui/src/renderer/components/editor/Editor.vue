@@ -21,7 +21,7 @@
           <span>Open File</span>
         </v-tooltip>
         <v-tooltip right>
-          <v-list-tile slot="activator" @click="newFile('')">
+          <v-list-tile slot="activator" @click="newFile()">
             <v-list-tile-action>
               <v-icon>note_add</v-icon>
             </v-list-tile-action>
@@ -82,6 +82,7 @@
 <script>
 import AceEditor from "./AceEditor";
 import "./lc3";
+import { confirmChanges, buildSource } from "./files.mjs";
 import "brace/mode/html";
 import "brace/mode/javascript";
 import "brace/mode/less";
@@ -89,6 +90,7 @@ import "brace/theme/textmate";
 import "brace/theme/twilight";
 
 const { dialog, file, lc3 } = window.lc3tools;
+const sourceFilters = [{name: "Assembly", extensions: ["asm"]}, {name: "Binary", extensions: ["bin"]}];
 
 export default {
   name: "editor",
@@ -106,7 +108,11 @@ export default {
   components: {
     "ace-editor": AceEditor
   },
+  beforeDestroy() {
+    window.removeEventListener("beforeunload", this.beforeUnload);
+  },
   async mounted() {
+    window.addEventListener("beforeunload", this.beforeUnload);
     try {
       const filePath = await file.getStartupPath();
       if (filePath) {
@@ -118,30 +124,29 @@ export default {
     // setInterval(this.autosaveFile, 5 * 60 * 1000);
   },
   methods: {
-    async newFile(content) {
-      // Todo: try catch around this
-      let new_file = await dialog.saveFile({
-        filters: [{name: "Assembly", extensions: ["asm"]}, {name: "Binary", extensions: ["bin"]}]
-      });
-
-      // Guard against user cancelling
-      if (new_file) {
-        file.writeText(new_file, content);
-        await this.openFile(new_file);
-        return true;
+    beforeUnload(event) {
+      if (!confirmChanges(this, { dialog, file })) {
+        event.preventDefault();
+        event.returnValue = false;
       }
-      return false;
+    },
+    async newFile() {
+      if (!confirmChanges(this, { dialog, file })) return false;
+      const path = await dialog.saveFile({ filters: sourceFilters });
+      if (!path) return false;
+      file.writeText(path, "");
+      this.editor.original_content = this.editor.current_content = "";
+      this.$store.commit("setActiveFilePath", path);
+      return true;
     },
     async saveFile() {
-      // Todo: try catch around this
-      // If we don't have a file, create one
-      if (this.$store.getters.activeFilePath === null) {
-        return this.newFile(this.editor.current_content);
-      } else {
-        file.writeText(this.$store.getters.activeFilePath, this.editor.current_content);
-        this.editor.original_content = this.editor.current_content;
-        return true;
-      }
+      const current = this.$store.getters.activeFilePath;
+      const path = current || await dialog.saveFile({ filters: sourceFilters });
+      if (!path) return false;
+      file.writeText(path, this.editor.current_content);
+      if (!current) this.$store.commit("setActiveFilePath", path);
+      this.editor.original_content = this.editor.current_content;
+      return true;
     },
     autosaveFile() {
       if (this.$store.getters.activeFilePath !== null && this.editor.original_content !== this.editor.current_content) {
@@ -156,7 +161,7 @@ export default {
       if (path === undefined || typeof path !== 'string') {
         selected_files = await dialog.openFile({
           properties: ["openFile"],
-          filters: [{name: "Assembly", extensions: ["asm"]}, {name: "Binary", extensions: ["bin"]}]
+          filters: sourceFilters
         });
       } else {
         selected_files = [path];
@@ -164,6 +169,7 @@ export default {
 
       // Dialog returns an array of files, we only care about the first one
       if (selected_files && selected_files.length) {
+        if (!confirmChanges(this, { dialog, file })) return false;
         let active_file = selected_files[0];
         this.editor.original_content = this.editor.current_content = file.readText(active_file);
         this.$store.commit('setActiveFilePath', active_file);
@@ -173,7 +179,7 @@ export default {
     },
     async build() {
       // save the file if it hasn't been saved
-      if (this.editor.content_changed) {
+      if (this.editor.current_content !== this.editor.original_content) {
         const saved = await this.saveFile();
         if (!saved) {
           return;
@@ -182,27 +188,17 @@ export default {
       if (this.$store.getters.activeFilePath === null) {
         return;
       }
-      let success = true
-      if(this.$store.getters.activeFilePath.endsWith(".bin")) {
-        try {
-          lc3.ConvertBin(this.$store.getters.activeFilePath);
-        } catch(e) {
-          success = false
-        }
-      } else {
-        try {
-          lc3.Assemble(this.$store.getters.activeFilePath);
-        } catch(e) {
-          success = false
-        }
+      this.$store.commit('clearBuild');
+      try {
+        buildSource(lc3, this.$store.getters.activeFilePath);
+        this.$store.commit('markBuilt');
+      } catch (error) {
+        // The native backend reports diagnostics through GetAndClearOutput.
       }
 
       const temp_console_string = lc3.GetAndClearOutput();
       this.console_str = "";
       setTimeout(() => { this.console_str = temp_console_string; }, 200);
-      if (success) {
-        this.$store.commit('touchActiveFileBuildTime');
-      }
     },
     editorInit(editor) {
       editor.setShowPrintMargin(false);

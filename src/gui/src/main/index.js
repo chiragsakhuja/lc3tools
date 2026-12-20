@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import log from 'electron-log'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
 import lc3 from 'lc3interface'
 import { getStartupFile } from './startup-file.mjs'
 
@@ -146,6 +146,34 @@ ipcMain.handle('file:startup', (event) => {
     return null
   }
   return getStartupFile(process.argv, process.defaultApp)
+})
+
+ipcMain.on('dialog:confirmChanges', (event, current) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    event.returnValue = { action: 'cancel' }
+    return
+  }
+
+  const name = current ? basename(current) : 'Untitled'
+  const choice = dialog.showMessageBoxSync(mainWindow, {
+    type: 'warning',
+    message: `Save changes to ${name}?`,
+    detail: 'Unsaved changes will be lost.',
+    buttons: ['Save', 'Discard', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true
+  })
+  if (choice === 1) {
+    event.returnValue = { action: 'discard' }
+  } else if (choice === 0) {
+    const path = current || dialog.showSaveDialogSync(mainWindow, {
+      filters: [{ name: 'Assembly', extensions: ['asm'] }, { name: 'Binary', extensions: ['bin'] }]
+    })
+    event.returnValue = { action: 'save', path }
+  } else {
+    event.returnValue = { action: 'cancel' }
+  }
 })
 
 ipcMain.handle('dialog:open', async (_event, options) => {
