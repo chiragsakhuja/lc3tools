@@ -1,27 +1,26 @@
 const state = {
   active_file: {
     path: null,
-    last_loaded: new Date(),
-    last_built: new Date()
+    pending_build: null
   }
 }
 
 const mutations = {
   setActiveFilePath(state, path) {
     state.active_file.path = path;
+    state.active_file.pending_build = null;
   },
-  touchActiveFileLoadTime(state) {
-    state.active_file.last_loaded = new Date();
+  clearBuild(state) {
+    state.active_file.pending_build = null;
   },
-  touchActiveFileBuildTime(state) {
-    state.active_file.last_built = new Date();
-  },
+  markBuilt(state) {
+    state.active_file.pending_build = state.active_file.path;
+  }
 }
 
 const getters = {
   activeFilePath: state => state.active_file.path,
-  activeFileLoadTime: state => state.active_file.last_loaded,
-  activeFileBuildTime: state => state.active_file.last_built
+  pendingBuild: state => state.active_file.pending_build
 }
 
 export default {

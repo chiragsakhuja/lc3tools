@@ -18,6 +18,7 @@ function callLc3Async(method, ...args) {
 
 contextBridge.exposeInMainWorld('lc3tools', {
   dialog: {
+    confirmChanges: (current) => ipcRenderer.sendSync('dialog:confirmChanges', current),
     openFile: (options) => ipcRenderer.invoke('dialog:open', options),
     saveFile: (options) => ipcRenderer.invoke('dialog:save', options)
   },

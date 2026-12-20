@@ -312,15 +312,13 @@ export default {
     this.jumpToPC(true);
   },
   activated() {
-    let asm_file_name = this.$store.getters.activeFilePath
-    if(asm_file_name !== null &&
-      this.$store.getters.activeFileBuildTime > this.$store.getters.activeFileLoadTime)
-    {
+    const asm_file_name = this.$store.getters.pendingBuild
+    if (asm_file_name !== null) {
+      this.$store.commit('clearBuild')
       let obj_file_name = asm_file_name.substr(0, asm_file_name.lastIndexOf(".")) + ".obj";
       if(file.exists(obj_file_name)) {
         this.loadFile(obj_file_name);
       }
-      this.$store.commit('touchActiveFileLoadTime')
     }
   },
   methods: {
